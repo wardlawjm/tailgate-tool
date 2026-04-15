@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSU Tailgate PM2.5 Tool</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      /* CSU Rams inspired palette */
+      --bg: #0b3d2e; /* deep green */
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #dbe2ea;
+      --accent: #c8a75e; /* CSU gold */
+      --soft: #f5efe1; /* light gold tint */
+      --good: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      /* CSU themed football field with yard numbers */
+      background:
+        repeating-linear-gradient(
+          to right,
+          rgba(200,167,94,0.25) 0px,
+          rgba(200,167,94,0.25) 3px,
+          transparent 3px,
+          transparent 100px
+        ),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='200'%3E%3Ctext x='50' y='120' font-size='80' fill='rgba(200,167,94,0.15)' font-family='Arial' %3E10%3C/text%3E%3Ctext x='250' y='120' font-size='80' fill='rgba(200,167,94,0.15)' font-family='Arial' %3E20%3C/text%3E%3C/svg%3E"),
+        linear-gradient(
+          to bottom,
+          #0b3d2e,
+          #145a43
+        );
+      background-size: auto, 400px 200px, auto;
+      color: var(--text);
+    }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      color: white;
+    }
+    .subtitle {
+      color: var(--muted);
+      max-width: 900px;
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+    .grid {
+      display: grid;
+      gap: 18px;
+    }
+    .grid-3 { grid-template-columns: 1fr 2fr; }
+    .grid-2 { grid-template-columns: 1fr 1fr; }
+    .grid-3cards { grid-template-columns: repeat(3, 1fr); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+    }
+    .card h2, .card h3 {
+      margin-top: 0;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .input-group { margin-bottom: 16px; }
+    input[type="number"], input[type="range"] {
+      width: 100%;
+    }
+    input[type="number"] {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    .range-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--soft);
+      color: #0b3d2e;
+      font-size: 0.85rem;
+      font-weight: 700;
+      border: 1px solid rgba(200,167,94,0.6);
+    }
+    .metric {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid #edf2f7;
+    }
+    .metric:last-child { border-bottom: none; }
+    .metric strong { font-weight: 700; }
+    .highlight {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid #e5e7eb;
+      vertical-align: top;
+    }
+    th { background: #f8fafc; }
+    ul {
+      margin: 8px 0 0 20px;
+      padding: 0;
+    }
+    .note {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .recommendation {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 14px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    .winner {
+      color: var(--good);
+      font-weight: 700;
+    }
+    canvas {
+      width: 100% !important;
+      height: 320px !important;
+    }
+    @media (max-width: 980px) {
+      .grid-3, .grid-2, .grid-3cards { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>CSU Tailgate PM2.5 Alternative Comparison Tool</h1>
+    <p class="subtitle">
+      This Tool 2 prototype compares two engineering alternatives for reducing PM2.5 exposure at CSU football tailgates using a simplified fixed-box air quality model. It is designed for decision support, not exact prediction.
+    </p>
+
+    <div class="card" style="margin-bottom:18px;">
+      <h2>How to Use This Tool</h2>
+      <p class="note">
+        Start with the default tailgate settings or change the inputs to match your own scenario. Then compare the two design options: <strong>Fuel Conversion</strong>, which reduces pollution at the source, and <strong>Layout Redesign</strong>, which reduces exposure by moving people farther from emissions. Use the chart, MCDA table, and recommendation box to see which option performs better under the conditions you selected.
+      </p>
+      <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:12px;">
+        <button onclick="setDefaults()" style="padding:10px 14px; border:none; border-radius:10px; background:#c8a75e; color:#0b3d2e; font-weight:700; cursor:pointer;">Reset to Typical Tailgate</button>
+      </div>
+    </div>
+
+    <div class="grid grid-3">
+      <div class="card">
+        <h2>Scenario Inputs <span title="Adjust these to represent your tailgate conditions.">❓</span></h2>
+
+        <div class="input-group">
+          <label for="charcoalGrills">Charcoal grills <span title="Number of charcoal grills in use at the tailgate. Charcoal produces higher PM2.5 emissions.">❓</span></label>
+          <input type="number" id="charcoalGrills" value="40" min="0" />
+        </div>
+
+        <div class="input-group">
+          <label for="propaneGrills">Propane grills <span title="Number of propane grills. These produce much less PM2.5 than charcoal grills.">❓</span></label>
+          <input type="number" id="propaneGrills" value="20" min="0" />
+        </div>
+
+        <div class="input-group">
+          <label for="idlingVehicles">Vehicles in lot <span title="Total number of vehicles present at the tailgate area.">❓</span></label>
+          <input type="number" id="idlingVehicles" value="120" min="0" />
+        </div>
+
+        <div class="input-group">
+          <div class="range-row">
+            <label for="idleFraction">Percent actively idling <span title="Percent of vehicles that are turned on and emitting exhaust at any given time.">❓</span></label>
+            <span id="idleFractionValue">35%</span>
+          </div>
+          <input type="range" id="idleFraction" min="0" max="100" step="1" value="35" />
+        </div>
+
+        <div class="input-group">
+          <div class="range-row">
+            <label for="windSpeed">Wind speed (m/s) <span title="Wind speed affects how quickly pollution is dispersed. Higher wind = lower concentrations.">❓</span></label>
+            <span id="windSpeedValue">2.2</span>
+          </div>
+          <input type="range" id="windSpeed" min="0.5" max="8" step="0.1" value="2.2" />
+        </div>
+
+        <div class="input-group">
+          <div class="range-row">
+            <label for="mixingHeight">Mixing height (m) <span title="Approximate height of the air layer where pollution mixes. Higher values mean more dilution.">❓</span></label>
+            <span id="mixingHeightValue">3.0</span>
+          </div>
+          <input type="range" id="mixingHeight" min="1" max="8" step="0.5" value="3" />
+        </div>
+
+        <div class="input-group">
+          <div class="range-row">
+            <label for="crosswindWidth">Crosswind width (m) <span title="Approximate width of the occupied zone across the wind direction.">❓</span></label>
+            <span id="crosswindWidthValue">90</span>
+          </div>
+          <input type="range" id="crosswindWidth" min="30" max="200" step="5" value="90" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Engineering Alternatives <span title="Two different design strategies to reduce PM2.5: one reduces emissions, the other reduces exposure.">❓</span></h2>
+        <div class="grid grid-2">
+          <div class="card" style="padding:14px; box-shadow:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+              <h3 style="margin-bottom:8px;">Alternative 1: Fuel Conversion</h3>
+              <span class="pill">Source reduction</span>
+            </div>
+            <p class="note">Convert a share of charcoal grills to propane grills.</p>
+            <div class="input-group">
+              <div class="range-row">
+                <label for="charcoalToPropanePct">Charcoal converted to propane <span title="Percentage of charcoal grills replaced with cleaner propane grills.">❓</span></label>
+                <span id="charcoalToPropanePctValue">60%</span>
+              </div>
+              <input type="range" id="charcoalToPropanePct" min="0" max="100" step="5" value="60" />
+            </div>
+          </div>
+
+          <div class="card" style="padding:14px; box-shadow:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+              <h3 style="margin-bottom:8px;">Alternative 2: Layout Redesign</h3>
+              <span class="pill">Exposure reduction</span>
+            </div>
+            <p class="note">Move grilling away from the main occupied zone and improve spacing.</p>
+            <div class="input-group">
+              <div class="range-row">
+                <label for="separationFactor">Separation factor <span title="A simplified multiplier for how much layout changes exposure. Lower means people are better separated from emissions.">❓</span></label>
+                <span id="separationFactorValue">0.60</span>
+              </div>
+              <input type="range" id="separationFactor" min="0.3" max="1" step="0.05" value="0.6" />
+            </div>
+            <p class="note">Lower values mean better separation between people and grill emissions.</p>
+          </div>
+        </div>
+
+        <div class="highlight">
+          <strong>Model summary:</strong> Fixed-box estimate using <strong>C = E / Q</strong>, where emissions come from grills and idling vehicles, and ventilation is approximated by wind speed × mixing height × crosswind width.
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-3cards" style="margin-top:18px;">
+      <div class="card">
+        <h3>Baseline <span title="Current conditions before any design changes are applied.">❓</span></h3>
+        <div class="metric"><span>Emission rate</span><strong id="baselineEmission"></strong></div>
+        <div class="metric"><span>Concentration</span><strong id="baselineConc"></strong></div>
+        <div class="metric"><span>Ventilation term</span><strong id="ventilation"></strong></div>
+      </div>
+      <div class="card">
+        <h3>Alternative 1 Result <span title="Results after converting a portion of charcoal grills to propane (source reduction).">❓</span></h3>
+        <div class="metric"><span>Emission rate</span><strong id="alt1Emission"></strong></div>
+        <div class="metric"><span>Concentration</span><strong id="alt1Conc"></strong></div>
+        <div class="metric"><span>PM2.5 reduction</span><strong id="alt1Reduction"></strong></div>
+      </div>
+      <div class="card">
+        <h3>Alternative 2 Result <span title="Results after redesigning layout to separate people from emissions (exposure reduction).">❓</span></h3>
+        <div class="metric"><span>Emission rate</span><strong id="alt2Emission"></strong></div>
+        <div class="metric"><span>Concentration</span><strong id="alt2Conc"></strong></div>
+        <div class="metric"><span>PM2.5 reduction</span><strong id="alt2Reduction"></strong></div>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:18px;">
+      <div class="card">
+        <h2>Concentration Comparison <span title="Compares PM2.5 levels across baseline and both design alternatives.">❓</span></h2>
+        <canvas id="concentrationChart"></canvas>
+      </div>
+      <div class="card">
+        <h2>Weighted MCDA Comparison <span title="Multi-Criteria Decision Analysis combines technical, health, environmental, and practicality scores.">❓</span></h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Criterion</th>
+              <th>Weight</th>
+              <th>Alt 1</th>
+              <th>Alt 2</th>
+            </tr>
+          </thead>
+          <tbody id="mcdaBody"></tbody>
+        </table>
+        <div class="recommendation">
+          <div><strong>Current recommendation</strong></div>
+          <div id="winnerText" class="winner" style="margin-top:6px;"></div>
+          <div id="scoreText" class="note" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:18px;">
+      <div class="card">
+        <h2>Model Assumptions <span title="Key assumptions and sourced emission factors used in this tool.">❓</span></h2>
+        <ul>
+          <li>Charcoal grill PM2.5 emission factor = <strong>1200 µg/s</strong> (based on ~2–10 g/kg charcoal combustion; mid-range literature value).</li>
+          <li>Propane grill PM2.5 emission factor = <strong>40 µg/s</strong> (clean combustion; much lower particulate formation).</li>
+          <li>Vehicle idling PM2.5 emission factor = <strong>80 µg/s</strong> (based on EPA MOVES-type light-duty vehicle ranges).</li>
+          <li>The fixed-box model assumes pollution is approximately well-mixed within the occupied tailgate zone.</li>
+          <li>Ventilation is simplified as wind speed × mixing height × crosswind width.</li>
+          <li>Layout redesign is represented using a separation factor instead of a full dispersion model.</li>
+        </ul>
+        <p class="note" style="margin-top:12px;">These are starter engineering assumptions for comparison. For your final submission, replace the placeholder factors with cited values you can defend.</p>
+      </div>
+
+      <div class="card">
+        <h2>What This Means</h2>
+        <p id="interpretation" class="note"></p>
+        <div class="highlight">
+          <strong>Try this:</strong>
+          <ul>
+            <li>Increase wind speed to see how dispersion lowers concentration.</li>
+            <li>Set charcoal conversion to 100% to test the strongest source-control case.</li>
+            <li>Lower the separation factor to simulate a better grill-zone layout.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>ROM Cost Comparison <span title="Rough Order-of-Magnitude cost estimates for each alternative.">❓</span></h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Fuel Conversion</th>
+              <th>Layout Redesign</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Capital equipment</td><td>$8K–$20K</td><td>$1K–$5K</td></tr>
+            <tr><td>Operations / fuel / setup</td><td>$1K–$4K per season</td><td>$0.5K–$2K per season</td></tr>
+            <tr><td>Training / communication</td><td>$0.5K–$2K</td><td>$0.5K–$2K</td></tr>
+            <tr><td>Implementation labor</td><td>$1K–$5K</td><td>$1K–$3K</td></tr>
+            <tr><td>Permitting / admin</td><td>$0.5K–$2K</td><td>$0.5K–$1.5K</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin-top:12px;">Basis of estimate: starter order-of-magnitude placeholders for early design comparison. Replace these with cited estimates before submitting.</p>
+      </div>
+
+      <div class="card">
+        <h2>Practicality Notes <span title="Real-world constraints such as behavior, logistics, and implementation challenges.">❓</span></h2>
+        <h3>Alternative 1: Fuel Conversion</h3>
+        <ul>
+          <li>Main barrier: user preference for charcoal and behavior change.</li>
+          <li>Requires propane supply logistics and some enforcement or incentives.</li>
+          <li>Most useful when charcoal is a large share of total grilling activity.</li>
+        </ul>
+        <h3 style="margin-top:18px;">Alternative 2: Layout Redesign</h3>
+        <ul>
+          <li>Main barrier: compliance with designated grill-zone layout.</li>
+          <li>Depends on lot geometry and wind direction during the event.</li>
+          <li>Most useful when the goal is reducing exposure in the main seating area.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:18px;">
+      <div class="card">
+        <h2>Sensitivity Check <span title="Shows how modeled concentration changes when wind speed changes while the rest of the scenario stays the same.">❓</span></h2>
+        <p class="note">Use this chart to see how sensitive your baseline concentration is to wind conditions. This helps show uncertainty and when dispersion matters most.</p>
+        <canvas id="sensitivityChart"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>AI Collaboration Note <span title="Explains how AI was used to help build and design this tool.">❓</span></h2>
+      <p class="note">
+        This prototype documents meaningful AI collaboration through AI-assisted code generation, interface planning, and model structuring. Human engineering judgment is still needed to choose defensible emission factors, justify the fixed-box assumptions, and replace placeholder cost values with cited estimates.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const EF = {
+      charcoal: 1200,   // µg/s (based on ~2–10 g/kg charcoal burn; mid-range)
+      propane: 40,      // µg/s (low PM2.5 for clean combustion)
+      vehicle: 80       // µg/s (light-duty idling, mid-range EPA MOVES-type)
+    };
+
+    const weights = {
+      technical: 0.40,
+      health: 0.25,
+      environmental: 0.15,
+      practicality: 0.20
+    };
+
+    const ids = [
+      "idleFraction", "windSpeed", "mixingHeight", "crosswindWidth",
+      "charcoalToPropanePct", "separationFactor"
+    ];
+
+    const valueMap = {
+      idleFraction: (v) => `${v}%`,
+      windSpeed: (v) => Number(v).toFixed(1),
+      mixingHeight: (v) => Number(v).toFixed(1),
+      crosswindWidth: (v) => `${v}`,
+      charcoalToPropanePct: (v) => `${v}%`,
+      separationFactor: (v) => Number(v).toFixed(2)
+    };
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function scoreText(score) {
+      if (score >= 4.5) return "Very strong";
+      if (score >= 3.5) return "Strong";
+      if (score >= 2.5) return "Moderate";
+      if (score >= 1.5) return "Weak";
+      return "Poor";
+    }
+
+    ids.forEach((id) => {
+      const input = document.getElementById(id);
+      const label = document.getElementById(id + "Value");
+      input.addEventListener("input", () => {
+        label.textContent = valueMap[id](input.value);
+        updateTool();
+      });
+      label.textContent = valueMap[id](input.value);
+    });
+
+    ["charcoalGrills", "propaneGrills", "idlingVehicles"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", updateTool);
+    });
+
+    const ctx = document.getElementById("concentrationChart").getContext("2d");
+    const concentrationChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: ["Baseline", "Fuel Conversion", "Layout Redesign"],
+        datasets: [{
+          label: "PM2.5 Concentration (µg/m³)",
+          data: [0, 0, 0],
+          backgroundColor: ["rgba(11,61,46,0.85)", "rgba(200,167,94,0.85)", "rgba(20,90,67,0.85)"],
+          borderColor: ["rgba(11,61,46,1)", "rgba(200,167,94,1)", "rgba(20,90,67,1)"],
+          borderWidth: 1
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            title: {
+              display: true,
+              text: "µg/m³"
+            }
+          }
+        }
+      }
+    });
+
+    const sensitivityCtx = document.getElementById("sensitivityChart").getContext("2d");
+    const sensitivityChart = new Chart(sensitivityCtx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [{
+          label: "Baseline concentration vs wind speed",
+          data: [],
+          borderColor: "rgba(200,167,94,1)",
+          backgroundColor: "rgba(200,167,94,0.2)",
+          tension: 0.25,
+          fill: true
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            beginAtZero: true,
+            title: {
+              display: true,
+              text: "µg/m³"
+            }
+          },
+          x: {
+            title: {
+              display: true,
+              text: "Wind speed (m/s)"
+            }
+          }
+        }
+      }
+    });
+
+    function updateTool() {
+      const charcoalGrills = Number(document.getElementById("charcoalGrills").value) || 0;
+      const propaneGrills = Number(document.getElementById("propaneGrills").value) || 0;
+      const idlingVehicles = Number(document.getElementById("idlingVehicles").value) || 0;
+      const idleFraction = Number(document.getElementById("idleFraction").value) || 0;
+      const windSpeed = Number(document.getElementById("windSpeed").value) || 0;
+      const mixingHeight = Number(document.getElementById("mixingHeight").value) || 0;
+      const crosswindWidth = Number(document.getElementById("crosswindWidth").value) || 0;
+      const charcoalToPropanePct = Number(document.getElementById("charcoalToPropanePct").value) || 0;
+      const separationFactor = Number(document.getElementById("separationFactor").value) || 1;
+
+      const activeVehicles = idlingVehicles * (idleFraction / 100);
+      const ventilation = Math.max(windSpeed * mixingHeight * crosswindWidth, 1);
+
+      const baselineEmission = charcoalGrills * EF.charcoal + propaneGrills * EF.propane + activeVehicles * EF.vehicle;
+      const baselineConc = baselineEmission / ventilation;
+
+      const convertedGrills = charcoalGrills * (charcoalToPropanePct / 100);
+      const alt1Charcoal = charcoalGrills - convertedGrills;
+      const alt1Propane = propaneGrills + convertedGrills;
+      const alt1Emission = alt1Charcoal * EF.charcoal + alt1Propane * EF.propane + activeVehicles * EF.vehicle;
+      const alt1Conc = alt1Emission / ventilation;
+
+      const alt2Emission = baselineEmission;
+      const alt2Conc = (alt2Emission / ventilation) * separationFactor;
+
+      const alt1Reduction = baselineConc > 0 ? ((baselineConc - alt1Conc) / baselineConc) * 100 : 0;
+      const alt2Reduction = baselineConc > 0 ? ((baselineConc - alt2Conc) / baselineConc) * 100 : 0;
+
+      const techAlt1 = clamp(1 + (alt1Reduction / 100) * 4, 1, 5);
+      const techAlt2 = clamp(1 + (alt2Reduction / 100) * 4, 1, 5);
+      const healthAlt1 = 4.2;
+      const healthAlt2 = 3.9;
+      const envAlt1 = 4.0;
+      const envAlt2 = 3.2;
+      const practicalAlt1 = 3.0;
+      const practicalAlt2 = 4.6;
+
+      const alt1Weighted =
+        techAlt1 * weights.technical +
+        healthAlt1 * weights.health +
+        envAlt1 * weights.environmental +
+        practicalAlt1 * weights.practicality;
+
+      const alt2Weighted =
+        techAlt2 * weights.technical +
+        healthAlt2 * weights.health +
+        envAlt2 * weights.environmental +
+        practicalAlt2 * weights.practicality;
+
+      document.getElementById("baselineEmission").textContent = `${baselineEmission.toFixed(0)} µg/s`;
+      document.getElementById("baselineConc").textContent = `${baselineConc.toFixed(1)} µg/m³`;
+      document.getElementById("ventilation").textContent = `${ventilation.toFixed(1)}`;
+      document.getElementById("alt1Emission").textContent = `${alt1Emission.toFixed(0)} µg/s`;
+      document.getElementById("alt1Conc").textContent = `${alt1Conc.toFixed(1)} µg/m³`;
+      document.getElementById("alt1Reduction").textContent = `${alt1Reduction.toFixed(1)}%`;
+      document.getElementById("alt2Emission").textContent = `${alt2Emission.toFixed(0)} µg/s`;
+      document.getElementById("alt2Conc").textContent = `${alt2Conc.toFixed(1)} µg/m³`;
+      document.getElementById("alt2Reduction").textContent = `${alt2Reduction.toFixed(1)}%`;
+
+      concentrationChart.data.datasets[0].data = [baselineConc.toFixed(1), alt1Conc.toFixed(1), alt2Conc.toFixed(1)];
+      concentrationChart.update();
+
+      const windSeries = [0.5, 1, 2, 3, 4, 5, 6, 7, 8];
+      const sensitivityValues = windSeries.map((u) => {
+        const q = Math.max(u * mixingHeight * crosswindWidth, 1);
+        return Number((baselineEmission / q).toFixed(1));
+      });
+      sensitivityChart.data.labels = windSeries.map((u) => u.toFixed(1));
+      sensitivityChart.data.datasets[0].data = sensitivityValues;
+      sensitivityChart.update();
+
+      const mcdaRows = [
+        ["Technical effectiveness", weights.technical, techAlt1, techAlt2],
+        ["Public health & safety", weights.health, healthAlt1, healthAlt2],
+        ["Environmental considerations", weights.environmental, envAlt1, envAlt2],
+        ["Cost & practicality", weights.practicality, practicalAlt1, practicalAlt2],
+      ];
+
+      const tbody = document.getElementById("mcdaBody");
+      tbody.innerHTML = "";
+      mcdaRows.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${row[0]}</td>
+          <td>${row[1].toFixed(2)}</td>
+          <td>${row[2].toFixed(2)}</td>
+          <td>${row[3].toFixed(2)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const totalRow = document.createElement("tr");
+      totalRow.innerHTML = `
+        <td><strong>Weighted total</strong></td>
+        <td>1.00</td>
+        <td><strong>${alt1Weighted.toFixed(2)}</strong></td>
+        <td><strong>${alt2Weighted.toFixed(2)}</strong></td>
+      `;
+      tbody.appendChild(totalRow);
+
+      const winner = alt1Weighted >= alt2Weighted ? "Alternative 1: Fuel Conversion" : "Alternative 2: Layout Redesign";
+      document.getElementById("winnerText").textContent = winner;
+      document.getElementById("winnerText").style.color = "#166534";
+      document.getElementById("scoreText").textContent = `Alt 1 score: ${alt1Weighted.toFixed(2)} (${scoreText(alt1Weighted)}) · Alt 2 score: ${alt2Weighted.toFixed(2)} (${scoreText(alt2Weighted)})`;
+
+      let interpretation = "";
+      if (alt1Reduction > alt2Reduction) {
+        interpretation = `Fuel conversion is more effective in this scenario because it reduces PM2.5 at the source. With your current settings, Alternative 1 lowers modeled concentration by ${alt1Reduction.toFixed(1)}%, compared with ${alt2Reduction.toFixed(1)}% for layout redesign.`;
+      } else if (alt2Reduction > alt1Reduction) {
+        interpretation = `Layout redesign performs better in this scenario because separating people from the emission source reduces exposure more than fuel switching alone. With your current settings, Alternative 2 lowers modeled concentration by ${alt2Reduction.toFixed(1)}%, compared with ${alt1Reduction.toFixed(1)}% for fuel conversion.`;
+      } else {
+        interpretation = `Both alternatives perform about the same under the current assumptions. This means your recommendation may depend more on cost, practicality, or public-health priorities than on technical performance alone.`;
+      }
+      document.getElementById("interpretation").textContent = interpretation;
+    }
+
+    updateTool();
+  </script>
+</body>
+</html>
